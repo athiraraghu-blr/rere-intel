@@ -1,9 +1,9 @@
 import { jsxs, jsx, Fragment } from "react/jsx-runtime";
 import { JSDOM } from "jsdom";
+import { createContext, useState, useRef, useCallback, useMemo, useContext, useEffect } from "react";
 import { act } from "react-dom/test-utils";
 import { createRoot } from "react-dom/client";
 import { Link, NavLink, useLocation, Outlet, useNavigate, useSearchParams, useParams, Routes, Route, Navigate, MemoryRouter } from "react-router-dom";
-import { createContext, useState, useRef, useCallback, useMemo, useContext, useEffect } from "react";
 import { Doughnut, Line } from "react-chartjs-2";
 import { createPortal } from "react-dom";
 import { Chart, ArcElement, CategoryScale, LinearScale, PointElement, LineElement, BarElement, Tooltip, Legend, Filler } from "chart.js";
@@ -412,7 +412,7 @@ async function request(path, options = {}) {
   const { method = "GET", query, body, formData, signal, raw = false } = options;
   const fullPath = withQuery(path, query);
   if (mockMode) {
-    const { handleMock } = await import("./assets/mockData-Dqp2WJ6A.js");
+    const { handleMock } = await import("./assets/mockData-D7S5Hyfw.js");
     return handleMock(method, fullPath, { body, raw });
   }
   let response;
@@ -451,7 +451,7 @@ const del = (path, options = {}) => request(path, { ...options, method: "DELETE"
 async function getBlob(path, options = {}) {
   const fullPath = withQuery(path, options.query);
   if (mockMode) {
-    const { handleMock } = await import("./assets/mockData-Dqp2WJ6A.js");
+    const { handleMock } = await import("./assets/mockData-D7S5Hyfw.js");
     return handleMock("GET", fullPath);
   }
   let response;
@@ -2813,6 +2813,7 @@ Chart.register(
 Chart.defaults.font.family = "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 Chart.defaults.color = "#64748b";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+console.log("DEBUG typeof window at app start:", typeof window, "| document:", typeof document);
 const capturedErrors = [];
 const originalError = console.error;
 console.error = (...args) => {
@@ -2863,6 +2864,7 @@ function findByText(root, selector, text) {
   );
 }
 async function testAddReturnFlow() {
+  var _a;
   const container = document.getElementById("root");
   container.innerHTML = "";
   const root = createRoot(container);
@@ -2874,6 +2876,18 @@ async function testAddReturnFlow() {
   await act(async () => {
     await sleep(400);
   });
+  await act(async () => {
+    setValue(document.querySelector("#returns-search"), "bottle");
+  });
+  await act(async () => {
+    await sleep(600);
+  });
+  console.log(
+    "DEBUG page input change handled:",
+    document.body.textContent.includes("matching"),
+    "| search value:",
+    document.querySelector("#returns-search").value
+  );
   const openButton = findByText(container, "button", "Add return");
   if (!openButton) throw new Error("Add return button not found");
   const dialog = () => document.querySelector('[role="dialog"]');
@@ -2883,6 +2897,13 @@ async function testAddReturnFlow() {
   if (!dialog()) {
     throw new Error("Add return dialog did not open");
   }
+  await act(async () => {
+    setValue(document.querySelector("#raw_reason"), "typed text");
+  });
+  console.log(
+    "DEBUG counter after typing:",
+    (document.body.textContent.match(/\d+\/500 characters/) || ["none"])[0]
+  );
   const submit = document.querySelector("#add-return-form");
   await act(async () => {
     submit.requestSubmit ? submit.requestSubmit() : submit.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -2910,6 +2931,29 @@ async function testAddReturnFlow() {
     fill("quantity", "2");
     fill("raw_reason", "Customer said the color was different");
   });
+  console.log("DEBUG hint:", (document.body.textContent.match(/\d+\/500 characters/) || ["none"])[0]);
+  console.log("DEBUG errors:", (document.body.textContent.match(/Enter the [a-z ]+/g) || []).join("|"));
+  const inputNode = document.querySelector("#product_name");
+  console.log(
+    "DEBUG own value prop:",
+    Object.prototype.hasOwnProperty.call(inputNode, "value"),
+    "proto desc set:",
+    Boolean((_a = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(inputNode), "value")) == null ? void 0 : _a.set)
+  );
+  const heard = [];
+  document.addEventListener("input", () => heard.push("doc"), true);
+  document.getElementById("root").addEventListener("input", () => heard.push("root"));
+  document.querySelector('[role="dialog"]').addEventListener("input", () => heard.push("dialog"));
+  await act(async () => {
+    setValue(document.querySelector("#product_name"), "Probe");
+  });
+  console.log("DEBUG events heard:", heard.join(",") || "none");
+  console.log(
+    "DEBUG product_name now:",
+    document.querySelector("#product_name").value,
+    "| dialog has Probe:",
+    document.body.textContent.includes("Probe")
+  );
   await act(async () => {
     submit.requestSubmit ? submit.requestSubmit() : submit.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
@@ -2932,7 +2976,115 @@ async function testAddReturnFlow() {
   });
   console.log("PASS  /returns add-return flow (validation, save, toast)");
 }
+async function probeControlledInput() {
+  var _a;
+  const container = document.getElementById("root");
+  container.innerHTML = "";
+  const root = createRoot(container);
+  const Probe = () => {
+    const [value, setValueState] = useState("");
+    return /* @__PURE__ */ jsxs("div", { children: [
+      /* @__PURE__ */ jsx(
+        "input",
+        {
+          id: "probe-input",
+          value,
+          onChange: (event) => {
+            window.__probeChange = (window.__probeChange || 0) + 1;
+            window.__probeLastValue = event.target.value;
+            setValueState(event.target.value);
+          },
+          onMouseDown: () => {
+            window.__probeMouseDown = (window.__probeMouseDown || 0) + 1;
+          },
+          onFocus: () => {
+            window.__probeFocus = (window.__probeFocus || 0) + 1;
+          }
+        }
+      ),
+      /* @__PURE__ */ jsx("span", { id: "probe-value", children: value })
+    ] });
+  };
+  await act(async () => {
+    root.render(/* @__PURE__ */ jsx(Probe, {}));
+  });
+  const probeInput = document.querySelector("#probe-input");
+  const nativeSetter = (_a = Object.getOwnPropertyDescriptor(
+    Object.getPrototypeOf(probeInput),
+    "value"
+  )) == null ? void 0 : _a.set;
+  const attempt = async (label, fn) => {
+    const trackerBefore = probeInput._valueTracker ? probeInput._valueTracker.getValue() : "<none>";
+    await act(async () => {
+      fn();
+    });
+    const seen2 = document.querySelector("#probe-value").textContent;
+    console.log(
+      `DEBUG attempt ${label} -> ${JSON.stringify(seen2)} | tracker before: ${JSON.stringify(
+        trackerBefore
+      )} after: ${JSON.stringify(
+        probeInput._valueTracker ? probeInput._valueTracker.getValue() : "<none>"
+      )} | dom value: ${JSON.stringify(probeInput.value)}`
+    );
+    await act(async () => {
+      nativeSetter.call(probeInput, "");
+      probeInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+  };
+  await attempt("proto-setter + input", () => {
+    nativeSetter.call(probeInput, "hello");
+    probeInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await attempt("instance-setter + input", () => {
+    probeInput.value = "world";
+    probeInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await attempt("proto-setter + change", () => {
+    nativeSetter.call(probeInput, "again");
+    probeInput.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  await attempt("proto-setter + input + isTrusted-ish", () => {
+    nativeSetter.call(probeInput, "last");
+    const evt = new window.Event("input", { bubbles: true, cancelable: true });
+    probeInput.dispatchEvent(evt);
+  });
+  await attempt("proto-setter + click", () => {
+    nativeSetter.call(probeInput, "clicked");
+    probeInput.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+  });
+  console.log(
+    "DEBUG onChange fired:",
+    window.__probeChange || 0,
+    "| last seen value:",
+    window.__probeLastValue
+  );
+  const probeDiv = document.createElement("div");
+  probeDiv.setAttribute("oninput", "return;");
+  console.log(
+    "DEBUG isEventSupported(input):",
+    "oninput" in document || typeof probeDiv.oninput === "function",
+    "| oninput in document:",
+    "oninput" in document,
+    "| div.oninput type:",
+    typeof probeDiv.oninput
+  );
+  await act(async () => {
+    probeInput.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    probeInput.dispatchEvent(new window.FocusEvent("focus", { bubbles: false }));
+  });
+  console.log(
+    "DEBUG other handlers on input -> mousedown:",
+    window.__probeMouseDown || 0,
+    "focus:",
+    window.__probeFocus || 0
+  );
+  await act(async () => {
+    root.unmount();
+  });
+  return seen;
+}
 async function main() {
+  await probeControlledInput();
   const failures = [];
   for (const [route, expected] of checks) {
     const { text } = await renderRoute(route);

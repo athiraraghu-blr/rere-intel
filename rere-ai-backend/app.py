@@ -4,7 +4,6 @@ import json
 import os
 import re
 import uuid
-from collections import defaultdict
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -19,13 +18,12 @@ from fastapi import (
     Query,
     Request,
     UploadFile,
-    status,
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
-from pydantic import BaseModel, Field, field_validator, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
@@ -90,10 +88,6 @@ STATUS_CODES = {
     422: "validation_error",
     503: "database_unavailable",
 }
-
-
-async def api_error(request: Request, code: str, message: str, status_code: int = 400) -> JSONResponse:
-    return JSONResponse(status_code=status_code, content={"error": {"code": code, "message": message}})
 
 
 async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:

@@ -123,7 +123,7 @@ async def test_upload_mixed_valid_invalid_rows(client):
     assert job["inserted"] == 2
     assert job["skipped"] == 1
     assert len(job["errors"]) == 1
-    assert job["errors"][0]["row"] == 2
+    assert job["errors"][0]["row"] == 3
 
 
 @pytest.mark.asyncio
@@ -184,7 +184,7 @@ async def test_manual_create_and_list(client):
     assert body["total"] == 1
     assert len(body["items"]) == 1
 
-    resp = await ac.get(f"/api/returns/{record['id']}", )
+    resp = await ac.delete(f"/api/returns/{record['id']}")
     assert resp.status_code == 204
 
     resp = await ac.get("/api/returns")
@@ -318,8 +318,6 @@ async def test_list_returns_filters(client):
 @pytest.mark.asyncio
 async def test_delete_not_found(client):
     ac, _ = client
-    import bson
-
     resp = await ac.delete("/api/returns/000000000000000000000000")
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "not_found"

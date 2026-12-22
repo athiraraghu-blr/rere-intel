@@ -1,10 +1,10 @@
 import { A as ApiError, c as currentMonthKey, l as lastMonths } from "../dom-smoke.js";
 import "react/jsx-runtime";
 import "jsdom";
+import "react";
 import "react-dom/test-utils";
 import "react-dom/client";
 import "react-router-dom";
-import "react";
 import "react-chartjs-2";
 import "react-dom";
 import "chart.js";

@@ -4,6 +4,7 @@ import Card from '../components/Card.jsx';
 import Table from '../components/Table.jsx';
 import Button from '../components/Button.jsx';
 import Modal from '../components/Modal.jsx';
+import Field from '../components/Field.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import ErrorState from '../components/ErrorState.jsx';
 import { SkeletonTable } from '../components/Skeleton.jsx';
@@ -35,24 +36,6 @@ function validate(form) {
   if (!form.raw_reason.trim()) errors.raw_reason = 'Enter the return reason.';
   else if (form.raw_reason.length > 500) errors.raw_reason = 'Keep the reason under 500 characters.';
   return errors;
-}
-
-function Field({ label, error, hint, children, htmlFor }) {
-  return (
-    <div>
-      <label className="field-label" htmlFor={htmlFor}>
-        {label}
-      </label>
-      {children}
-      {error ? (
-        <p className="field-error" role="alert">
-          {error}
-        </p>
-      ) : hint ? (
-        <p className="mt-1 text-xs text-slate-400">{hint}</p>
-      ) : null}
-    </div>
-  );
 }
 
 function AddReturnModal({ open, onClose, onSaved }) {

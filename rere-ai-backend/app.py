@@ -5,13 +5,16 @@ import os
 import re
 import uuid
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
+import bcrypt
 import pandas as pd
+from bson import ObjectId
 from dotenv import load_dotenv
 from fastapi import (
     BackgroundTasks,
+    Depends,
     FastAPI,
     File,
     HTTPException,
@@ -22,8 +25,10 @@ from fastapi import (
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError, jwt
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import getSampleStyleSheet
@@ -44,6 +49,16 @@ try:
     MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", "5"))
 except ValueError:
     MAX_UPLOAD_MB = 5
+
+JWT_SECRET = os.getenv("JWT_SECRET", "change-me-in-production")
+JWT_ALGORITHM = "HS256"
+try:
+    JWT_EXPIRE_DAYS = int(os.getenv("JWT_EXPIRE_DAYS", "30"))
+except ValueError:
+    JWT_EXPIRE_DAYS = 30
+
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@rere.ai")
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "admin123")
 
 # ---------------------------------------------------------------------------
 # Categories
@@ -75,12 +90,12 @@ mongodb_client: Optional[AsyncIOMotorClient] = None
 db: Optional[AsyncIOMotorDatabase] = None
 db_connected = False
 
-
 # ---------------------------------------------------------------------------
 # Error handling
 # ---------------------------------------------------------------------------
 STATUS_CODES = {
     400: "bad_request",
+    401: "unauthorized",
     404: "not_found",
     409: "conflict",
     413: "payload_too_large",
@@ -105,6 +120,62 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 async def require_db() -> None:
     if not db_connected or db is None:
         raise HTTPException(status_code=503, detail="Database unavailable")
+
+
+# ---------------------------------------------------------------------------
+# Auth helpers
+# ---------------------------------------------------------------------------
+bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def hash_password(password: str) -> str:
+    return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
+
+
+def verify_password(password: str, hashed: str) -> bool:
+    return bcrypt.checkpw(password.encode(), hashed.encode())
+
+
+def create_token(user_id: str, email: str, role: str) -> str:
+    expire = datetime.utcnow() + timedelta(days=JWT_EXPIRE_DAYS)
+    return jwt.encode(
+        {"sub": user_id, "email": email, "role": role, "exp": expire},
+        JWT_SECRET,
+        algorithm=JWT_ALGORITHM,
+    )
+
+
+def decode_token(token: str) -> Dict[str, Any]:
+    try:
+        return jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Invalid or expired token")
+
+
+async def get_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> Dict[str, Any]:
+    if credentials is None:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return decode_token(credentials.credentials)
+
+
+async def get_current_user_optional(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> Optional[Dict[str, Any]]:
+    if credentials is None:
+        return None
+    try:
+        return decode_token(credentials.credentials)
+    except HTTPException:
+        return None
+
+
+def user_filter(current_user: Dict[str, Any]) -> Dict[str, Any]:
+    """Return a MongoDB filter that scopes documents to the current user (admin sees all)."""
+    if current_user.get("role") == "admin":
+        return {}
+    return {"user_id": current_user["sub"]}
 
 
 # ---------------------------------------------------------------------------
@@ -191,7 +262,6 @@ def strip_code_fences(text: str) -> str:
 
 
 async def gemini_categorize_batch(reasons: List[str]) -> Optional[List[tuple]]:
-    """Return list of (index, category, confidence) or None on failure."""
     if not GEMINI_API_KEY:
         return None
     try:
@@ -235,7 +305,6 @@ async def gemini_categorize_batch(reasons: List[str]) -> Optional[List[tuple]]:
 
 
 async def categorize_reasons(reason_list: List[str]) -> Dict[str, Dict[str, Any]]:
-    """Categorize a list of raw reasons using cache + Gemini + keyword fallback."""
     results: Dict[str, Dict[str, Any]] = {}
     if not reason_list:
         return results
@@ -247,7 +316,6 @@ async def categorize_reasons(reason_list: List[str]) -> Dict[str, Dict[str, Any]
 
     unique_norms = list(normalized_to_raw.keys())
 
-    # Check cache first.
     cached: Dict[str, Dict[str, Any]] = {}
     if db is not None:
         cursor = db.reason_cache.find({"normalized_reason": {"$in": unique_norms}})
@@ -317,9 +385,10 @@ async def categorize_reasons(reason_list: List[str]) -> Dict[str, Dict[str, Any]
 # ---------------------------------------------------------------------------
 # Statistics helpers
 # ---------------------------------------------------------------------------
-async def get_summary_stats() -> Dict[str, Any]:
-    total = await db.returns.count_documents({})
+async def get_summary_stats(scope_filter: Dict[str, Any]) -> Dict[str, Any]:
+    total = await db.returns.count_documents(scope_filter)
     pipeline: List[Dict[str, Any]] = [
+        {"$match": scope_filter},
         {"$group": {"_id": "$category", "count": {"$sum": 1}}},
         {"$sort": {"count": -1}},
     ]
@@ -328,6 +397,7 @@ async def get_summary_stats() -> Dict[str, Any]:
         categories[doc["_id"] or "other"] = doc["count"]
 
     reason_pipeline: List[Dict[str, Any]] = [
+        {"$match": scope_filter},
         {"$group": {"_id": "$raw_reason", "count": {"$sum": 1}}},
         {"$sort": {"count": -1}},
         {"$limit": 10},
@@ -356,7 +426,7 @@ app.add_exception_handler(RequestValidationError, validation_exception_handler)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=CORS_ORIGINS if CORS_ORIGINS else ["*"],
+    allow_origins=["*"],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -373,6 +443,7 @@ async def connect_db() -> None:
         await mongodb_client.admin.command("ping")
         db = mongodb_client[MONGODB_DB_NAME]
         await create_indexes()
+        await ensure_admin()
         db_connected = True
     except Exception:
         mongodb_client = None
@@ -395,15 +466,50 @@ async def close_db() -> None:
 async def create_indexes() -> None:
     if db is None:
         return
+    await db.users.create_index("email", unique=True)
+    await db.returns.create_index("user_id")
     await db.returns.create_index("product_id")
     await db.returns.create_index("return_date")
     await db.returns.create_index("category")
+    await db.upload_jobs.create_index("user_id")
+    await db.insights.create_index("user_id")
     await db.reason_cache.create_index("normalized_reason", unique=True)
+
+
+async def ensure_admin() -> None:
+    """Create the admin account on first startup if it does not exist."""
+    if db is None:
+        return
+    existing = await db.users.find_one({"email": ADMIN_EMAIL})
+    if existing:
+        return
+    await db.users.insert_one(
+        {
+            "name": "Admin",
+            "email": ADMIN_EMAIL,
+            "password_hash": hash_password(ADMIN_PASSWORD),
+            "role": "admin",
+            "created_at": now_utc(),
+        }
+    )
 
 
 # ---------------------------------------------------------------------------
 # Models
 # ---------------------------------------------------------------------------
+class RegisterRequest(BaseModel):
+    model_config = ConfigDict(strip_whitespace=True)
+    name: str = Field(min_length=2)
+    email: EmailStr
+    password: str = Field(min_length=6)
+
+
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(strip_whitespace=True)
+    email: EmailStr
+    password: str = Field(min_length=1)
+
+
 class ReturnRecordCreate(BaseModel):
     model_config = ConfigDict(strip_whitespace=True)
 
@@ -417,7 +523,58 @@ class ReturnRecordCreate(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Routes
+# Auth routes
+# ---------------------------------------------------------------------------
+def _session_response(user_doc: Dict[str, Any]) -> Dict[str, Any]:
+    uid = str(user_doc["_id"])
+    role = user_doc.get("role", "user")
+    token = create_token(uid, user_doc["email"], role)
+    return {
+        "token": token,
+        "user": {
+            "id": uid,
+            "name": user_doc.get("name", ""),
+            "email": user_doc["email"],
+            "role": role,
+        },
+    }
+
+
+@app.post("/api/auth/register", status_code=201)
+async def register(payload: RegisterRequest):
+    await require_db()
+    existing = await db.users.find_one({"email": payload.email.lower()})
+    if existing:
+        return JSONResponse(
+            status_code=409,
+            content={"error": {"code": "conflict", "message": "An account with that email already exists."}},
+        )
+    doc = {
+        "name": payload.name,
+        "email": payload.email.lower(),
+        "password_hash": hash_password(payload.password),
+        "role": "user",
+        "created_at": now_utc(),
+    }
+    result = await db.users.insert_one(doc)
+    doc["_id"] = result.inserted_id
+    return _session_response(doc)
+
+
+@app.post("/api/auth/login")
+async def login(payload: LoginRequest):
+    await require_db()
+    user = await db.users.find_one({"email": payload.email.lower()})
+    if not user or not verify_password(payload.password, user["password_hash"]):
+        return JSONResponse(
+            status_code=401,
+            content={"error": {"code": "unauthorized", "message": "Incorrect email or password."}},
+        )
+    return _session_response(user)
+
+
+# ---------------------------------------------------------------------------
+# Health
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
 async def health():
@@ -435,8 +592,15 @@ async def health():
     }
 
 
+# ---------------------------------------------------------------------------
+# Upload
+# ---------------------------------------------------------------------------
 @app.post("/api/returns/upload")
-async def upload_returns(background_tasks: BackgroundTasks, file: UploadFile = File(...)):
+async def upload_returns(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
     await require_db()
     if not file.filename or not file.filename.lower().endswith(".csv"):
         return JSONResponse(
@@ -450,14 +614,16 @@ async def upload_returns(background_tasks: BackgroundTasks, file: UploadFile = F
             content={"error": {"code": "payload_too_large", "message": f"File exceeds {MAX_UPLOAD_MB} MB limit."}},
         )
     job_id = str(uuid.uuid4())
-    background_tasks.add_task(process_upload, job_id, contents, file.filename or "upload.csv")
+    user_id = current_user["sub"]
+    background_tasks.add_task(process_upload, job_id, contents, file.filename or "upload.csv", user_id)
     return JSONResponse(status_code=202, content={"job_id": job_id})
 
 
-async def process_upload(job_id: str, contents: bytes, filename: str):
+async def process_upload(job_id: str, contents: bytes, filename: str, user_id: str):
     await db.upload_jobs.insert_one(
         {
             "_id": job_id,
+            "user_id": user_id,
             "status": "processing",
             "total_rows": 0,
             "inserted": 0,
@@ -474,7 +640,16 @@ async def process_upload(job_id: str, contents: bytes, filename: str):
         total = len(df)
         await db.upload_jobs.update_one({"_id": job_id}, {"$set": {"total_rows": total}})
 
-        required = ["order_id", "product_id", "product_name", "return_date", "quantity", "reason"]
+        required = ["product_id", "product_name", "return_date", "quantity"]
+        # accept both "reason" and "raw_reason" as the reason column
+        reason_col = None
+        if "reason" in df.columns:
+            reason_col = "reason"
+        elif "raw_reason" in df.columns:
+            reason_col = "raw_reason"
+        else:
+            required.append("reason")  # will trigger missing column error below
+
         missing = [c for c in required if c not in df.columns]
         records: List[Dict[str, Any]] = []
 
@@ -535,7 +710,7 @@ async def process_upload(job_id: str, contents: bytes, filename: str):
                     if quantity <= 0:
                         row_errors.append("quantity must be positive")
 
-                raw_reason = row.get("reason")
+                raw_reason = row.get(reason_col)
                 raw_reason_str = str(raw_reason).strip() if pd.notna(raw_reason) else ""
                 if raw_reason_str == "":
                     row_errors.append("reason is empty")
@@ -547,6 +722,7 @@ async def process_upload(job_id: str, contents: bytes, filename: str):
                 else:
                     records.append(
                         {
+                            "user_id": user_id,
                             "product_id": product_id,
                             "product_name": product_name,
                             "order_id": order_id,
@@ -559,7 +735,6 @@ async def process_upload(job_id: str, contents: bytes, filename: str):
                         }
                     )
 
-        # Categorize valid reasons.
         valid_reasons = [r["raw_reason"] for r in records]
         cat_map = await categorize_reasons(valid_reasons)
         for r in records:
@@ -598,9 +773,13 @@ async def process_upload(job_id: str, contents: bytes, filename: str):
 
 
 @app.get("/api/upload/{job_id}/status")
-async def upload_status(job_id: str):
+async def upload_status(
+    job_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
     await require_db()
-    job = await db.upload_jobs.find_one({"_id": job_id})
+    scope = {} if current_user.get("role") == "admin" else {"user_id": current_user["sub"]}
+    job = await db.upload_jobs.find_one({"_id": job_id, **scope})
     if not job:
         return JSONResponse(status_code=404, content={"error": {"code": "not_found", "message": "Upload job not found."}})
     return {
@@ -614,12 +793,19 @@ async def upload_status(job_id: str):
     }
 
 
+# ---------------------------------------------------------------------------
+# Returns
+# ---------------------------------------------------------------------------
 @app.post("/api/returns", status_code=201)
-async def create_return(payload: ReturnRecordCreate):
+async def create_return(
+    payload: ReturnRecordCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
     await require_db()
     info = await categorize_reasons([payload.raw_reason])
     cat_info = info.get(normalize_reason(payload.raw_reason), {"category": "other", "confidence": 0.2})
     doc = {
+        "user_id": current_user["sub"],
         "product_id": payload.product_id,
         "product_name": payload.product_name,
         "order_id": payload.order_id,
@@ -646,9 +832,10 @@ async def list_returns(
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
+    current_user: Dict[str, Any] = Depends(get_current_user),
 ):
     await require_db()
-    filter_query: Dict[str, Any] = {}
+    filter_query: Dict[str, Any] = user_filter(current_user)
     if product_id:
         filter_query["product_id"] = product_id
     if category:
@@ -684,15 +871,17 @@ async def list_returns(
 
 
 @app.delete("/api/returns/{record_id}", status_code=204)
-async def delete_return(record_id: str):
+async def delete_return(
+    record_id: str,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
     await require_db()
-    from bson import ObjectId
-
     try:
         oid = ObjectId(record_id)
     except Exception:
         return JSONResponse(status_code=404, content={"error": {"code": "not_found", "message": "Return record not found."}})
-    result = await db.returns.delete_one({"_id": oid})
+    scope = user_filter(current_user)
+    result = await db.returns.delete_one({"_id": oid, **scope})
     if result.deleted_count == 0:
         return JSONResponse(status_code=404, content={"error": {"code": "not_found", "message": "Return record not found."}})
     return JSONResponse(status_code=204, content={})
@@ -702,11 +891,13 @@ async def delete_return(record_id: str):
 # Analytics
 # ---------------------------------------------------------------------------
 @app.get("/api/analytics/summary")
-async def analytics_summary():
+async def analytics_summary(current_user: Dict[str, Any] = Depends(get_current_user)):
     await require_db()
-    total = await db.returns.count_documents({})
+    scope = user_filter(current_user)
+    total = await db.returns.count_documents(scope)
 
     cat_pipeline: List[Dict[str, Any]] = [
+        {"$match": scope},
         {"$group": {"_id": "$category", "count": {"$sum": 1}}},
         {"$sort": {"count": -1}},
     ]
@@ -724,6 +915,7 @@ async def analytics_summary():
         )
 
     reason_pipeline: List[Dict[str, Any]] = [
+        {"$match": scope},
         {"$group": {"_id": "$raw_reason", "count": {"$sum": 1}}},
         {"$sort": {"count": -1}},
         {"$limit": 5},
@@ -739,11 +931,11 @@ async def analytics_summary():
             }
         )
 
-    products_affected = len(await db.returns.distinct("product_id"))
+    products_affected = len(await db.returns.distinct("product_id", scope))
 
     now = now_utc()
     month_start = datetime(now.year, now.month, 1)
-    returns_this_month = await db.returns.count_documents({"return_date": {"$gte": month_start}})
+    returns_this_month = await db.returns.count_documents({**scope, "return_date": {"$gte": month_start}})
 
     return {
         "total_returns": total,
@@ -755,9 +947,11 @@ async def analytics_summary():
 
 
 @app.get("/api/analytics/products")
-async def analytics_products():
+async def analytics_products(current_user: Dict[str, Any] = Depends(get_current_user)):
     await require_db()
+    scope = user_filter(current_user)
     pipeline: List[Dict[str, Any]] = [
+        {"$match": scope},
         {
             "$group": {
                 "_id": {"product_id": "$product_id", "product_name": "$product_name"},
@@ -785,8 +979,12 @@ async def analytics_products():
 
 
 @app.get("/api/analytics/trends")
-async def analytics_trends(split_by_category: bool = Query(False)):
+async def analytics_trends(
+    split_by_category: bool = Query(False),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
     await require_db()
+    scope = user_filter(current_user)
     now = now_utc()
     months: List[str] = []
     for i in range(11, -1, -1):
@@ -801,6 +999,7 @@ async def analytics_trends(split_by_category: bool = Query(False)):
     by_category: Dict[str, Dict[str, int]] = {c: {m: 0 for m in months} for c in CATEGORIES}
 
     pipeline: List[Dict[str, Any]] = [
+        {"$match": scope},
         {
             "$group": {
                 "_id": {"y": {"$year": "$return_date"}, "m": {"$month": "$return_date"}},
@@ -830,21 +1029,22 @@ async def analytics_trends(split_by_category: bool = Query(False)):
 # ---------------------------------------------------------------------------
 # Insights
 # ---------------------------------------------------------------------------
-async def generate_insights_content(force: bool = False) -> Dict[str, Any]:
-    count = await db.returns.count_documents({})
+async def generate_insights_content(scope_filter: Dict[str, Any], user_id: str, force: bool = False) -> Dict[str, Any]:
+    count = await db.returns.count_documents(scope_filter)
     generated_at = now_utc()
 
     if count == 0:
         doc = {
+            "user_id": user_id,
             "items": [],
             "generated_at": generated_at,
             "based_on_count": 0,
             "status": "empty",
         }
-        await db.insights.replace_one({}, doc, upsert=True)
+        await db.insights.replace_one({"user_id": user_id}, doc, upsert=True)
         return {"items": [], "generated_at": generated_at.isoformat(), "status": "empty"}
 
-    existing = None if force else await db.insights.find_one({}, sort=[("generated_at", -1)])
+    existing = None if force else await db.insights.find_one({"user_id": user_id}, sort=[("generated_at", -1)])
     if existing and existing.get("based_on_count") == count:
         return {
             "items": existing.get("items", []),
@@ -852,7 +1052,7 @@ async def generate_insights_content(force: bool = False) -> Dict[str, Any]:
             "status": existing.get("status", "ok"),
         }
 
-    stats = await get_summary_stats()
+    stats = await get_summary_stats(scope_filter)
     if not GEMINI_API_KEY:
         items = [
             "Gemini is not configured. Set GEMINI_API_KEY to enable AI-generated insights.",
@@ -885,12 +1085,13 @@ async def generate_insights_content(force: bool = False) -> Dict[str, Any]:
             status = "ok"
 
     doc = {
+        "user_id": user_id,
         "items": items,
         "generated_at": generated_at,
         "based_on_count": count,
         "status": status,
     }
-    await db.insights.replace_one({}, doc, upsert=True)
+    await db.insights.replace_one({"user_id": user_id}, doc, upsert=True)
     return {
         "items": items,
         "generated_at": generated_at.isoformat(),
@@ -899,15 +1100,17 @@ async def generate_insights_content(force: bool = False) -> Dict[str, Any]:
 
 
 @app.get("/api/insights")
-async def get_insights():
+async def get_insights(current_user: Dict[str, Any] = Depends(get_current_user)):
     await require_db()
-    return await generate_insights_content(force=False)
+    scope = user_filter(current_user)
+    return await generate_insights_content(scope, current_user["sub"], force=False)
 
 
 @app.post("/api/insights/refresh")
-async def refresh_insights():
+async def refresh_insights(current_user: Dict[str, Any] = Depends(get_current_user)):
     await require_db()
-    return await generate_insights_content(force=True)
+    scope = user_filter(current_user)
+    return await generate_insights_content(scope, current_user["sub"], force=True)
 
 
 # ---------------------------------------------------------------------------
@@ -931,19 +1134,24 @@ def month_bounds(y: int, m: int):
 
 
 @app.get("/api/reports/monthly")
-async def monthly_report(month: str = Query(...)):
+async def monthly_report(
+    month: str = Query(...),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
     await require_db()
+    scope = user_filter(current_user)
     y, m = parse_month(month)
     start, end = month_bounds(y, m)
 
-    total = await db.returns.count_documents({"return_date": {"$gte": start, "$lt": end}})
+    date_scope = {**scope, "return_date": {"$gte": start, "$lt": end}}
+    total = await db.returns.count_documents(date_scope)
 
     prev_start, prev_end = month_bounds(y, m - 1) if m > 1 else month_bounds(y - 1, 12)
-    prev_total = await db.returns.count_documents({"return_date": {"$gte": prev_start, "$lt": prev_end}})
+    prev_total = await db.returns.count_documents({**scope, "return_date": {"$gte": prev_start, "$lt": prev_end}})
     change_percent = round(((total - prev_total) / prev_total * 100) if prev_total else 0, 2)
 
     cat_pipeline: List[Dict[str, Any]] = [
-        {"$match": {"return_date": {"$gte": start, "$lt": end}}},
+        {"$match": date_scope},
         {"$group": {"_id": "$category", "count": {"$sum": 1}}},
     ]
     category_breakdown: List[Dict[str, Any]] = []
@@ -952,7 +1160,7 @@ async def monthly_report(month: str = Query(...)):
         category_breakdown.append({"category": cat, "label": category_label(cat), "count": doc["count"]})
 
     top_products_pipeline: List[Dict[str, Any]] = [
-        {"$match": {"return_date": {"$gte": start, "$lt": end}}},
+        {"$match": date_scope},
         {
             "$group": {
                 "_id": {"product_id": "$product_id", "product_name": "$product_name"},
@@ -1007,19 +1215,24 @@ async def monthly_report(month: str = Query(...)):
 
 
 @app.get("/api/reports/monthly/pdf")
-async def monthly_report_pdf(month: str = Query(...)):
+async def monthly_report_pdf(
+    month: str = Query(...),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+):
     await require_db()
+    scope = user_filter(current_user)
     y, m = parse_month(month)
     start, end = month_bounds(y, m)
 
-    total = await db.returns.count_documents({"return_date": {"$gte": start, "$lt": end}})
+    date_scope = {**scope, "return_date": {"$gte": start, "$lt": end}}
+    total = await db.returns.count_documents(date_scope)
 
     prev_start, prev_end = month_bounds(y, m - 1) if m > 1 else month_bounds(y - 1, 12)
-    prev_total = await db.returns.count_documents({"return_date": {"$gte": prev_start, "$lt": prev_end}})
+    prev_total = await db.returns.count_documents({**scope, "return_date": {"$gte": prev_start, "$lt": prev_end}})
     change_percent = round(((total - prev_total) / prev_total * 100) if prev_total else 0, 2)
 
     cat_pipeline: List[Dict[str, Any]] = [
-        {"$match": {"return_date": {"$gte": start, "$lt": end}}},
+        {"$match": date_scope},
         {"$group": {"_id": "$category", "count": {"$sum": 1}}},
         {"$sort": {"count": -1}},
     ]
@@ -1029,7 +1242,7 @@ async def monthly_report_pdf(month: str = Query(...)):
         category_breakdown.append({"category": cat, "label": category_label(cat), "count": doc["count"]})
 
     top_products_pipeline: List[Dict[str, Any]] = [
-        {"$match": {"return_date": {"$gte": start, "$lt": end}}},
+        {"$match": date_scope},
         {
             "$group": {
                 "_id": {"product_id": "$product_id", "product_name": "$product_name"},
@@ -1090,7 +1303,7 @@ async def monthly_report_pdf(month: str = Query(...)):
     table.setStyle(
         TableStyle(
             [
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.grey) if False else ("BOX", (0, 0), (-1, -1), 0.5, colors.grey),
+                ("BOX", (0, 0), (-1, -1), 0.5, colors.grey),
                 ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.grey),
                 ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
             ]
@@ -1124,3 +1337,8 @@ async def monthly_report_pdf(month: str = Query(...)):
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="rere-ai-{month}.pdf"'},
     )
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("app:app", host="0.0.0.0", port=8000, reload=True)

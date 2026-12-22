@@ -1,4 +1,5 @@
 import { ApiError, NETWORK_MESSAGE } from './errors.js';
+import { readSession } from '../lib/session.js';
 
 /**
  * The single place where the app talks to the backend.
@@ -16,6 +17,15 @@ export const baseUrl = String(import.meta.env.VITE_API_BASE_URL || DEFAULT_BASE_
 export const mockMode = String(import.meta.env.VITE_USE_MOCKS || '').toLowerCase() === 'true';
 
 export const SERVER_STATUS_EVENT = 'rere:server-status';
+export const UNAUTHORIZED_EVENT = 'rere:unauthorized';
+
+/** Headers for the request, including the sign-in token when there is one. */
+function authHeaders() {
+  const headers = {};
+  const session = readSession();
+  if (session?.token) headers.Authorization = `Bearer ${session.token}`;
+  return { headers, signedIn: Boolean(session?.token) };
+}
 
 function emitServerStatus(reachable) {
   if (typeof window === 'undefined') return;
@@ -29,6 +39,17 @@ export function onServerStatus(listener) {
   const handler = (event) => listener(event.detail.reachable);
   window.addEventListener(SERVER_STATUS_EVENT, handler);
   return () => window.removeEventListener(SERVER_STATUS_EVENT, handler);
+}
+
+function emitUnauthorized() {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+}
+
+/** Subscribe to "the saved sign-in was rejected" events. */
+export function onUnauthorized(listener) {
+  window.addEventListener(UNAUTHORIZED_EVENT, listener);
+  return () => window.removeEventListener(UNAUTHORIZED_EVENT, listener);
 }
 
 /** Absolute URL for a path inside the API (used for downloads/links). */
@@ -90,8 +111,10 @@ export async function request(path, options = {}) {
   }
 
   let response;
+  let requestSignedIn = false;
   try {
-    const headers = {};
+    const { headers, signedIn } = authHeaders();
+    requestSignedIn = signedIn;
     let payload;
     if (formData) {
       payload = formData;
@@ -116,6 +139,11 @@ export async function request(path, options = {}) {
   if (raw) return response;
   if (response.status === 204) return null;
 
+  if (response.status === 401 && requestSignedIn) {
+    // The saved sign-in is no longer accepted — tell the app to sign out.
+    emitUnauthorized();
+  }
+
   if (!response.ok) throw await readErrorBody(response);
 
   if (response.headers.get('content-type')?.includes('application/json')) {
@@ -138,13 +166,21 @@ export async function getBlob(path, options = {}) {
   }
 
   let response;
+  let requestSignedIn = false;
   try {
-    response = await fetch(apiUrl(fullPath));
+    const auth = authHeaders();
+    requestSignedIn = auth.signedIn;
+    response = await fetch(apiUrl(fullPath), {
+      method,
+      headers: auth.headers,
+      signal,
+    });
   } catch {
     emitServerStatus(false);
     throw new ApiError(NETWORK_MESSAGE, { code: 'network', status: 0 });
   }
   emitServerStatus(true);
+  if (response.status === 401 && requestSignedIn) emitUnauthorized();
   if (!response.ok) throw await readErrorBody(response);
   return response.blob();
 }

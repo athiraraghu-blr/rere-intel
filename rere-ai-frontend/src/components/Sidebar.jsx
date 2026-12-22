@@ -1,8 +1,16 @@
-import { NavLink, Link } from 'react-router-dom';
+import { NavLink, Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth.jsx';
 import logo from '../assets/logo.png';
 import { NAV_ITEMS } from '../lib/nav.jsx';
 
 export default function Sidebar() {
+  const { user, signOut } = useAuth();
+  const navigate = useNavigate();
+
+  const handleSignOut = () => {
+    signOut();
+    navigate('/login', { replace: true });
+  };
   return (
     <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900 lg:flex">
       <div className="flex h-16 items-center px-4">
@@ -43,8 +51,29 @@ export default function Sidebar() {
         ))}
       </nav>
 
-      <div className="border-t border-slate-200 px-4 py-4 text-xs text-slate-400 dark:border-slate-800 dark:text-slate-500">
-        ReRe AI — understand your returns
+      <div className="border-t border-slate-200 px-4 py-4 dark:border-slate-800">
+        {user && (
+          <div className="mb-3">
+            <p className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">
+              {user.name || 'Your account'}
+            </p>
+            <p className="truncate text-xs text-slate-400" title={user.email}>
+              {user.email}
+            </p>
+          </div>
+        )}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs text-slate-400 dark:text-slate-500">
+            ReRe AI — understand your returns
+          </span>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="rounded-lg px-2 py-1 text-xs font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+          >
+            Sign out
+          </button>
+        </div>
       </div>
     </aside>
   );

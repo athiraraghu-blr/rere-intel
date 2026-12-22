@@ -93,6 +93,11 @@ let nextReturnId = 9000;
 let nextJobId = 1;
 const jobs = new Map();
 
+// Accounts known to the mock server (register adds to this list).
+const USERS = new Map([
+  ['demo@rere.ai', { id: 'U-0', name: 'Demo Seller', email: 'demo@rere.ai', password: 'demo1234' }],
+]);
+
 function labelOf(category) {
   const found = CATEGORY_DEFS.find((c) => c.category === category);
   return found ? found.label : category;
@@ -256,6 +261,49 @@ export function handleMock(method, fullPath, { body } = {}) {
 
   if (route === 'GET /health') {
     return { status: 'ok', database: 'connected', gemini: 'configured' };
+  }
+
+  // Accounts (register / sign in) — validated against the in-memory list.
+  if (route === 'POST /auth/register') {
+    const { name, email, password } = body || {};
+    if (!name || !email || !password) {
+      throw new ApiError('Fill in every field to create an account.', {
+        code: 'validation',
+        status: 400,
+      });
+    }
+    const key = String(email).trim().toLowerCase();
+    if (USERS.has(key)) {
+      throw new ApiError('An account with that email already exists. Try logging in instead.', {
+        code: 'email_taken',
+        status: 409,
+      });
+    }
+    if (String(password).length < 6) {
+      throw new ApiError('Use at least 6 characters for the password.', {
+        code: 'validation',
+        status: 400,
+      });
+    }
+    const user = { id: `U-${USERS.size + 1}`, name: String(name).trim(), email: key, password };
+    USERS.set(key, user);
+    return { token: `mock-token-${Date.now()}`, user: { id: user.id, name: user.name, email: user.email } };
+  }
+
+  if (route === 'POST /auth/login') {
+    const { email, password } = body || {};
+    const key = String(email || '').trim().toLowerCase();
+    const user = USERS.get(key);
+    if (!user || user.password !== String(password)) {
+      throw new ApiError('That email and password do not match an account.', {
+        code: 'invalid_credentials',
+        status: 401,
+      });
+    }
+    return {
+      token: `mock-token-${Date.now()}`,
+      user: { id: user.id, name: user.name, email: user.email },
+    };
   }
 
   if (route === 'GET /returns') {

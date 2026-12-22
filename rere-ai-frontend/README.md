@@ -33,6 +33,33 @@ If it is not running, the app shows a banner: *"Can't reach the ReRe AI server. 
 | `VITE_API_BASE_URL` | `http://localhost:8000/api` | Base URL of the backend API |
 | `VITE_USE_MOCKS` | `false` | Set to `true` to review the UI with sample data, no backend needed |
 
+## Accounts (register and log in)
+
+The login and register pages talk to the backend so credentials are stored and
+checked in the database. The frontend expects these two routes (all other API
+paths live in `src/api/`, and auth paths are only in `src/api/auth.js`):
+
+```
+POST /api/auth/register
+  body:    {"name": "...", "email": "...", "password": "..."}
+  201:     {"token": "...", "user": {"id": "...", "name": "...", "email": "..."}}
+           (an "access_token" key is accepted instead of "token")
+
+POST /api/auth/login
+  body:    {"email": "...", "password": "..."}
+  200:     {"token": "...", "user": {...}}
+
+errors:    {"error": {"code": "...", "message": "..."}}
+           e.g. wrong password -> 401 with a friendly message
+```
+
+The token is stored in the browser and sent as `Authorization: Bearer <token>`
+on every later request. If the server does not have these routes yet, the pages
+show: *"Accounts are not available on this server yet…"*.
+
+In mock mode (`VITE_USE_MOCKS=true`) accounts are kept in memory, and there is a
+ready-made account: **demo@rere.ai / demo1234** — or register a new one.
+
 ## Mock mode
 
 To look around without the backend:

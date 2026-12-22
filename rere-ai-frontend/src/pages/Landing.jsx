@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { useAuth } from '../hooks/useAuth.jsx';
 import logo from '../assets/logo.png';
 
 const FEATURES = [
@@ -38,16 +39,27 @@ const FEATURES = [
 ];
 
 export default function Landing() {
+  const { isSignedIn } = useAuth();
+
   return (
     <div className="flex min-h-screen flex-col bg-slate-950 text-slate-100">
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-5 sm:px-6">
         <img src={logo} alt="ReRe AI" className="h-11 w-auto rounded-lg" />
-        <Link
-          to="/dashboard"
-          className="rounded-lg px-4 py-2 text-sm font-medium text-slate-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-        >
-          Open app
-        </Link>
+        {isSignedIn ? (
+          <Link
+            to="/dashboard"
+            className="rounded-lg px-4 py-2 text-sm font-medium text-slate-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+          >
+            Dashboard
+          </Link>
+        ) : (
+          <Link
+            to="/login"
+            className="rounded-lg px-4 py-2 text-sm font-medium text-slate-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+          >
+            Login
+          </Link>
+        )}
       </header>
 
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6">
@@ -64,16 +76,16 @@ export default function Landing() {
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
             <Link
-              to="/dashboard"
+              to={isSignedIn ? '/dashboard' : '/register'}
               className="rounded-lg bg-brand-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-brand-600/30 transition hover:bg-brand-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-950"
             >
               Get started
             </Link>
             <Link
-              to="/upload"
+              to="/login"
               className="rounded-lg border border-slate-700 px-6 py-3 text-sm font-semibold text-slate-300 transition hover:border-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-400"
             >
-              Upload a CSV
+              Log in
             </Link>
           </div>
         </section>
@@ -114,6 +126,9 @@ export default function Landing() {
           <nav aria-label="Footer" className="flex gap-5">
             <Link to="/dashboard" className="transition hover:text-slate-300">
               Dashboard
+            </Link>
+            <Link to="/login" className="transition hover:text-slate-300">
+              Login
             </Link>
             <Link to="/upload" className="transition hover:text-slate-300">
               Upload

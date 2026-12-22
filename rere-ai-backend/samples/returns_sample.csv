@@ -1,0 +1,101 @@
+order_id,product_id,product_name,return_date,quantity,reason
+ORD-1000,P001,Wireless Headphones,2026-10-13,1,shipping delay
+ORD-1001,P002,Running Shoes,2026-07-02,3,damaged in shipping
+ORD-1002,P007,Smart Watch,2026-12-14,1,fit issues
+ORD-1003,P004,Bluetooth Speaker,2026-08-15,3,size issues
+ORD-1004,P004,Bluetooth Speaker,2026-07-09,3,size too small
+ORD-1005,P008,Laptop Backpack,2026-07-25,1,poorly made
+ORD-1006,P003,Coffee Maker,2026-06-27,2,changed my mind
+ORD-1007,P003,Coffee Maker,2026-10-28,1,wrong model
+ORD-1008,P007,Smart Watch,2026-11-28,1,too big
+ORD-1009,P010,Desk Lamp,2026-10-16,1,gift not wanted
+ORD-1010,P009,Toaster,2026-11-21,2,slow delivery
+ORD-1011,P005,Kitchen Knife Set,2026-07-15,3,size too small
+ORD-1012,P010,Desk Lamp,2026-11-03,1,gift not wanted
+ORD-1013,P005,Kitchen Knife Set,2026-12-02,1,size issues
+ORD-1014,P007,Smart Watch,2026-10-12,2,no longer needed
+ORD-1015,P003,Coffee Maker,2026-09-19,1,shipping took too long
+ORD-1016,P002,Running Shoes,2026-07-20,1,stopped working
+ORD-1017,P003,Coffee Maker,2026-08-26,2,not like the photo
+ORD-1018,P004,Bluetooth Speaker,2026-06-30,1,received wrong size variant
+ORD-1019,P004,Bluetooth Speaker,2026-12-14,1,changed my mind
+ORD-1020,P002,Running Shoes,2026-10-29,3,quality issues
+ORD-1021,P004,Bluetooth Speaker,2026-07-08,2,shipping took too long
+ORD-1022,P003,Coffee Maker,2026-10-16,1,material is thin
+ORD-1023,P009,Toaster,2026-10-16,3,damaged product
+ORD-1024,P007,Smart Watch,2026-09-21,1,quality concern
+ORD-1025,P008,Laptop Backpack,2026-11-29,1,damaged product
+ORD-1026,P003,Coffee Maker,2026-07-15,1,no longer needed
+ORD-1027,P010,Desk Lamp,2026-12-06,2,no longer needed it
+ORD-1028,P008,Laptop Backpack,2026-08-09,1,quality concern
+ORD-1029,P002,Running Shoes,2026-07-01,3,not as described
+ORD-1030,P006,Yoga Mat,2026-11-24,1,duplicate order
+ORD-1031,P008,Laptop Backpack,2026-12-22,1,low quality
+ORD-1032,P009,Toaster,2026-11-25,1,different from description
+ORD-1033,P010,Desk Lamp,2026-11-02,1,found cheaper elsewhere
+ORD-1034,P009,Toaster,2026-08-09,1,different product
+ORD-1035,P008,Laptop Backpack,2026-12-18,1,not as advertised
+ORD-1036,P004,Bluetooth Speaker,2026-12-08,1,wrong model
+ORD-1037,P002,Running Shoes,2026-08-20,1,not like the picture
+ORD-1038,P003,Coffee Maker,2026-11-20,2,found cheaper elsewhere
+ORD-1039,P005,Kitchen Knife Set,2026-08-09,3,different from description
+ORD-1040,P009,Toaster,2026-06-29,1,poorly made
+ORD-1041,P007,Smart Watch,2026-07-04,1,late delivery
+ORD-1042,P008,Laptop Backpack,2026-11-22,1,poor craftsmanship
+ORD-1043,P006,Yoga Mat,2026-12-17,3,cracked screen
+ORD-1044,P010,Desk Lamp,2026-10-27,1,not like the photo
+ORD-1045,P004,Bluetooth Speaker,2026-12-05,1,too small
+ORD-1046,P002,Running Shoes,2026-08-13,1,gift not wanted
+ORD-1047,P004,Bluetooth Speaker,2026-08-06,1,incorrect item
+ORD-1048,P010,Desk Lamp,2026-08-23,1,shipping delay caused return
+ORD-1049,P007,Smart Watch,2026-11-04,1,change of mind
+ORD-1050,P006,Yoga Mat,2026-09-05,2,wrong size
+ORD-1051,P002,Running Shoes,2026-12-07,2,poor quality
+ORD-1052,P002,Running Shoes,2026-10-20,1,shipping took too long
+ORD-1053,P008,Laptop Backpack,2026-11-17,2,damaged product
+ORD-1054,P008,Laptop Backpack,2026-10-20,1,stopped working
+ORD-1055,P002,Running Shoes,2026-12-10,3,poor craftsmanship
+ORD-1056,P002,Running Shoes,2026-10-23,1,changed my mind
+ORD-1057,P008,Laptop Backpack,2026-10-29,2,material is thin
+ORD-1058,P007,Smart Watch,2026-12-22,2,does not fit
+ORD-1059,P005,Kitchen Knife Set,2026-09-05,3,incorrect item
+ORD-1060,P003,Coffee Maker,2026-11-04,1,slow delivery
+ORD-1061,P010,Desk Lamp,2026-08-06,1,broken
+ORD-1062,P001,Wireless Headphones,2026-12-10,3,shipping took too long
+ORD-1063,P009,Toaster,2026-11-12,1,poor craftsmanship
+ORD-1064,P003,Coffee Maker,2026-12-05,3,not like the picture
+ORD-1065,P007,Smart Watch,2026-11-22,3,size issues
+ORD-1066,P010,Desk Lamp,2026-12-12,3,defective item
+ORD-1067,P010,Desk Lamp,2026-07-31,3,wrong size
+ORD-1068,P004,Bluetooth Speaker,2026-07-04,1,wrong model
+ORD-1069,P007,Smart Watch,2026-11-19,1,stopped working
+ORD-1070,P002,Running Shoes,2026-12-20,2,feels cheap
+ORD-1071,P002,Running Shoes,2026-12-04,3,misleading description
+ORD-1072,P005,Kitchen Knife Set,2026-11-19,1,damaged product
+ORD-1073,P006,Yoga Mat,2026-10-11,1,size issues
+ORD-1074,P005,Kitchen Knife Set,2026-07-19,3,poor craftsmanship
+ORD-1075,P005,Kitchen Knife Set,2026-07-06,1,size too small
+ORD-1076,P002,Running Shoes,2026-11-25,3,stopped working
+ORD-1077,P005,Kitchen Knife Set,2026-07-21,1,stopped working
+ORD-1078,P004,Bluetooth Speaker,2026-06-30,1,shipping took too long
+ORD-1079,P005,Kitchen Knife Set,2026-12-09,1,photo mismatch
+ORD-1080,P005,Kitchen Knife Set,2026-12-11,1,arrived after event
+ORD-1081,P005,Kitchen Knife Set,2026-11-11,2,different product
+ORD-1082,P009,Toaster,2026-12-20,1,description mismatch
+ORD-1083,P009,Toaster,2026-12-13,1,does not fit
+ORD-1084,P003,Coffee Maker,2026-09-03,1,not like listing
+ORD-1085,P006,Yoga Mat,2026-12-12,1,shirt is tight
+ORD-1086,P002,Running Shoes,2026-09-23,3,defective unit
+ORD-1087,P010,Desk Lamp,2026-11-13,1,no longer needed it
+ORD-1088,P003,Coffee Maker,2026-09-08,1,ordered by mistake
+ORD-1089,P007,Smart Watch,2026-07-04,1,does not work
+ORD-1090,P002,Running Shoes,2026-09-16,1,different product
+ORD-1091,P004,Bluetooth Speaker,2026-11-01,2,change of mind
+ORD-1092,P004,Bluetooth Speaker,2026-10-26,1,wrong model
+ORD-1093,P007,Smart Watch,2026-09-29,1,delivery delayed
+ORD-1094,P005,Kitchen Knife Set,2026-09-24,3,no longer needed
+ORD-1095,P006,Yoga Mat,2026-12-15,1,poor craftsmanship
+ORD-1096,P010,Desk Lamp,2026-10-16,1,different product
+ORD-1097,P007,Smart Watch,2026-09-25,1,fit issues
+ORD-1098,P009,Toaster,2026-11-23,2,quality concern
+ORD-1099,P005,Kitchen Knife Set,2026-12-11,2,not like the photo
